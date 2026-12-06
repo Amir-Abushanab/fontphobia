@@ -51,6 +51,35 @@ describe.skipIf(!browser)('largest contentful paint', () => {
     }
   }, 60_000);
 
+  it("waits for a late image entry, and keeps Chrome's answer when none comes", async () => {
+    // Chrome's observer replaced by one that reports text at once, and the photo after `imageAfter`
+    // ms or never: an image's entry can arrive after the text's, later than the first 100 ms.
+    const at = async (imageAfter: number | null) => {
+      const ctx = await browser!.newContext({ viewport: { width: 390, height: 844 } });
+      await ctx.addInitScript((after) => {
+        const entries = (url: string) => ({ getEntries: () => [{ url }] });
+        window.PerformanceObserver = function (cb: (list: unknown) => void) {
+          return {
+            observe() {
+              setTimeout(() => cb(entries('')), 0);
+              if (after !== null) setTimeout(() => cb(entries('photo.png')), after);
+            },
+            takeRecords: () => [],
+            disconnect() {},
+          };
+        } as unknown as typeof PerformanceObserver;
+      }, imageAfter);
+      try {
+        return (await visitPage(ctx, `${server.url}image.html`, { viewport: 390, fontSize: 16, locales: [] })).visit
+          ?.lcp;
+      } finally {
+        await ctx.close();
+      }
+    };
+    expect(await at(400)).toBe('image');
+    expect(await at(null)).toBe('text');
+  }, 60_000);
+
   it('falls back to the layout when Chrome reports no entry', async () => {
     const ctx = await browser!.newContext({ viewport: { width: 390, height: 844 } });
     // As on the macOS CI runners: no largest-contentful-paint entry at all.
