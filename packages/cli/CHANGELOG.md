@@ -1,5 +1,11 @@
 # fontphobia
 
+## 0.10.1
+
+### Patch Changes
+
+- [#32](https://github.com/Amir-Abushanab/fontphobia/pull/32) [`5a486b6`](https://github.com/Amir-Abushanab/fontphobia/commit/5a486b6e07f11e7b75203648f2c767081cc1c362) Thanks [@Amir-Abushanab](https://github.com/Amir-Abushanab)! - A crawl waits for a late largest-contentful-paint entry before recording a page as led by text. It read the entries 100 ms after the page's images were decoded, and on a slow machine the entry for an image can arrive after that, so a page led by a photo could be recorded as led by text and `auto --allow inline-core` could give fonts the large allowance there. When the entries say text and the layout says an image is the largest thing on screen, the visit now waits up to a second for the image's entry. Seen on macOS CI.
+
 ## 0.10.0
 
 ### Minor Changes
