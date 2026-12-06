@@ -737,7 +737,8 @@ async function settle(page: Page, inflight: () => number, scroll: boolean): Prom
   // The largest contentful paint: text, or an image (an <img>, a video poster, a CSS background).
   // `auto --allow inline-core` reads it: a stylesheet full of fonts delays an image that would
   // otherwise paint before it arrives (spike 13). Buffered entries arrive in a task of their own.
-  // Read only for default-size loads: usage keeps no other (build.ts), and the check waits 100 ms.
+  // Read only for default-size loads: usage keeps no other (build.ts), and the check waits 100 ms,
+  // or up to a second for the entry of an image the layout says is the largest thing on screen.
   // A visit no longer waits for the load event, so an image on screen may be loaded but not yet
   // decoded and painted, and have no largest-contentful-paint entry: let it paint first.
   if (scroll)
@@ -789,12 +790,27 @@ async function settle(page: Page, inflight: () => number, scroll: boolean): Prom
                 for (const e of es as (PerformanceEntry & { url: string })[]) last = e.url ? 'image' : 'text';
               };
               try {
-                const o = new PerformanceObserver((l) => take(l.getEntries()));
-                o.observe({ type: 'largest-contentful-paint', buffered: true });
-                setTimeout(() => {
+                // An image's entry follows its frame reaching the screen, which on a loaded machine
+                // can be later than the text's and later than 100 ms (seen on a macOS CI runner: a
+                // page led by a photo read as text). So when the entries say text and the layout
+                // says image, wait for the image's entry. Chrome's word still stands when none
+                // comes: it leaves out images it takes for backgrounds or placeholders.
+                let late: ReturnType<typeof setTimeout> | undefined;
+                const o = new PerformanceObserver((l) => {
+                  take(l.getEntries());
+                  if (late !== undefined && last === 'image') finish();
+                });
+                const finish = () => {
+                  clearTimeout(late);
                   take(o.takeRecords());
                   o.disconnect();
                   resolve(last ?? largestByLayout());
+                };
+                o.observe({ type: 'largest-contentful-paint', buffered: true });
+                setTimeout(() => {
+                  take(o.takeRecords());
+                  if (last === 'text' && largestByLayout() === 'image') late = setTimeout(finish, 900);
+                  else finish();
                 }, 100);
               } catch {
                 resolve(largestByLayout());
